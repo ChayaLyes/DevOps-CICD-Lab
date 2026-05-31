@@ -1,0 +1,25 @@
+stages:
+  - test
+  - build
+  - scan
+  - deploy
+
+variables:
+  IMAGE_NAME: quay.io/neutron-it/devops-cicd-lab
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+
+# ── STAGE 1 : TEST ──────────────────────────────────────
+test:
+  stage: test
+  image: python:3.11-slim
+  before_script:
+    - pip install -r app/requirements.txt
+  script:
+    - pytest app/tests/ -v --tb=short
+    - pytest app/tests/ --cov=app --cov-report=xml:coverage.xml
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
