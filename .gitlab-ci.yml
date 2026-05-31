@@ -7,6 +7,7 @@ stages:
 variables:
   IMAGE_NAME: quay.io/neutron-it/devops-cicd-lab
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+git pull gitlab main --allow-unrelated-histories --no-rebase
 
 # ── STAGE 1 : TEST ──────────────────────────────────────
 test:
@@ -23,3 +24,43 @@ test:
         coverage_format: cobertura
         path: coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
+# ── STAGE 2 : BUILD ─────────────────────────────────────
+build:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  before_script:
+    - docker login registry.gitlab.com -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA -f docker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+    - docker tag $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA $CI_REGISTRY_IMAGE:latest
+    - docker push $CI_REGISTRY_IMAGE:latest
+  only:
+    - main
+
+# ── STAGE 3 : SCAN ──────────────────────────────────────
+sonarqube:
+  stage: scan
+  image: sonarsource/sonar-scanner-cli:latest
+  script:
+    - sonar-scanner
+        -Dsonar.projectKey=devops-cicd-lab
+        -Dsonar.host.url=$SONAR_HOST_URL
+        -Dsonar.login=$SONAR_TOKEN
+        -Dsonar.sources=app
+        -Dsonar.python.coverage.reportPaths=coverage.xml
+  dependencies:
+    - test
+  only:
+    - main
+
+trivy:
+  stage: scan
+  image: aquasec/trivy:latest
+  script:
+    - trivy image --exit-code 0 --severity HIGH,CRITICAL
+        $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  only:
+    - main
