@@ -7,7 +7,6 @@ stages:
 variables:
   IMAGE_NAME: quay.io/neutron-it/devops-cicd-lab
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
-git pull gitlab main --allow-unrelated-histories --no-rebase
 
 # ── STAGE 1 : TEST ──────────────────────────────────────
 test:
@@ -24,6 +23,7 @@ test:
         coverage_format: cobertura
         path: coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
+
 # ── STAGE 2 : BUILD ─────────────────────────────────────
 build:
   stage: build
@@ -46,11 +46,11 @@ sonarqube:
   image: sonarsource/sonar-scanner-cli:latest
   script:
     - sonar-scanner
-        -Dsonar.projectKey=devops-cicd-lab
-        -Dsonar.host.url=$SONAR_HOST_URL
-        -Dsonar.login=$SONAR_TOKEN
-        -Dsonar.sources=app
-        -Dsonar.python.coverage.reportPaths=coverage.xml
+      -Dsonar.projectKey=devops-cicd-lab
+      -Dsonar.host.url=$SONAR_HOST_URL
+      -Dsonar.login=$SONAR_TOKEN
+      -Dsonar.sources=app
+      -Dsonar.python.coverage.reportPaths=coverage.xml
   dependencies:
     - test
   only:
@@ -61,6 +61,23 @@ trivy:
   image: aquasec/trivy:latest
   script:
     - trivy image --exit-code 0 --severity HIGH,CRITICAL
-        $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+      $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  only:
+    - main
+
+# ── STAGE 4 : DEPLOY ────────────────────────────────────
+deploy:
+  stage: deploy
+  image: alpine/helm:latest
+  before_script:
+    - kubectl config set-cluster minikube --server=$KUBE_URL
+    - kubectl config set-credentials admin --token=$KUBE_TOKEN
+    - kubectl config set-context minikube --cluster=minikube --user=admin
+    - kubectl config use-context minikube
+  script:
+    - helm upgrade --install devops-cicd-lab ./helm/myapp
+      --set image.repository=$CI_REGISTRY_IMAGE
+      --set image.tag=$CI_COMMIT_SHORT_SHA
+      -n devops --create-namespace
   only:
     - main
